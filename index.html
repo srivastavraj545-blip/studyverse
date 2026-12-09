@@ -2544,7 +2544,7 @@ const answered=new Set(JSON.parse(localStorage.getItem('sv_answered')||'[]'));
 const savedScores=JSON.parse(localStorage.getItem('sv_scores')||'{"right":0,"total":0}');
 const savedTopicEdits=JSON.parse(localStorage.getItem('sv_topic_edits')||'{}');
 let dashboardMode=false;
-Object.entries(savedTopicEdits).forEach(([idx,edit])=>{if(ALL[+idx]){ALL[+idx].n=edit.n||ALL[+idx].n;ALL[+idx].html=edit.html||ALL[+idx].html;}});
+// Built-in Chapters 1–5 always use the latest HTML file. Ignore stale per-topic localStorage overrides so old saved snippets cannot hide newer lesson content.
 let qRight=savedScores.right||0,qTotal=savedScores.total||0;
 const sb=document.getElementById('sbList');
 const overlay=document.getElementById('overlay');
@@ -3644,40 +3644,15 @@ function svMergeBuiltInCatalogue(restoredTopics, restoredChapters) {
   const mergedTopics = [];
   const mergedChapters = [];
 
-  // Rebuild every built-in chapter in its original order. Use cloud-edited
-  // content only when its topic range is valid and starts with the expected
-  // chapter topic; otherwise restore that chapter from this HTML file.
+  // The HTML uploaded to GitHub is the source of truth for all built-in
+  // Hindi and English Chapters 1–5. Do not let an older/shorter Firebase
+  // snapshot replace any lesson HTML from this file.
   for (const built of SV_BUILTIN_CHAPTERS) {
-    const saved = cloudChapters.find(c => c && c.name === built.name);
-    let chapterTopics = null;
-    let savedStart = -1;
-
-    if (saved && Number.isInteger(saved.start) && Number.isInteger(saved.count) &&
-        saved.count >= built.count && saved.start >= 0 &&
-        saved.start + saved.count <= cloudTopics.length) {
-      const candidate = cloudTopics.slice(saved.start, saved.start + saved.count);
-      if (candidate.length && candidate[0] && candidate[0].n === SV_BUILTIN_TOPICS[built.start].n) {
-        chapterTopics = candidate;
-        savedStart = saved.start;
-      }
-    }
-
-    if (!chapterTopics) {
-      chapterTopics = SV_BUILTIN_TOPICS.slice(built.start, built.start + built.count);
-    }
-
+    const chapterTopics = SV_BUILTIN_TOPICS.slice(built.start, built.start + built.count);
     const newStart = mergedTopics.length;
     mergedTopics.push(...chapterTopics);
-
-    let parts = built.parts.map(p => [newStart + (p[0] - built.start), p[1]]);
-    if (saved && savedStart >= 0 && Array.isArray(saved.parts) && saved.parts.length) {
-      const remapped = saved.parts
-        .filter(p => Array.isArray(p) && Number.isInteger(p[0]) &&
-          p[0] >= savedStart && p[0] < savedStart + chapterTopics.length)
-        .map(p => [newStart + (p[0] - savedStart), p[1]]);
-      if (remapped.length) parts = remapped;
-    }
-
+    const parts = built.parts.map(p => [newStart + (p[0] - built.start), p[1]]);
+    const saved = cloudChapters.find(c => c && c.name === built.name);
     mergedChapters.push({
       ...(saved || {}),
       ...built,
@@ -3688,7 +3663,8 @@ function svMergeBuiltInCatalogue(restoredTopics, restoredChapters) {
     });
   }
 
-  // Keep user-created chapters too, placing them after the ten built-in ones.
+  // Keep genuinely user-created chapters from Firebase, but never use cloud
+  // copies of the built-in chapters to replace the lessons bundled in HTML.
   for (const custom of cloudChapters) {
     if (!custom || builtinNames.has(custom.name)) continue;
     const oldStart = Number.isInteger(custom.start) ? custom.start : 0;
